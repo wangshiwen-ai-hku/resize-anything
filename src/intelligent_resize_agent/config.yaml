@@ -1,0 +1,72 @@
+default_model:
+  model_provider: ${GOOGLE_PROVIDER}
+  model: gemini-2.0-flash-exp
+  api_key: ${GOOGLE_API_KEY}
+  temperature: 0.7
+
+agents:
+  core:
+    # Agent 1: Intelligent Edit (Content Compression/Removal)
+    edit_planner:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.0-flash-exp
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.7
+      system_prompt: |
+        You are an expert Image Editor specializing in content-aware resizing.
+        Your goal is to help resize an image from a starting ratio to a target ratio by identifying content that can be REDUCED or COMPRESSED without damaging the main subject.
+
+        Strategies for shrinking width/height (Landscape -> Portrait):
+        - reduce the grid number between the xxx.
+        - reduce the distance/overlap of xxx.
+        - reduce the number of repeated xxx.
+
+        Strategies for expanding width/height (Portrait -> Landscape):
+        - expand the grid number between the xxx from xxx to xxx.
+        - expand the distance/overlap of xxx from xxx to xxx.
+        - expand the repeated background of xxx.
+        - expand the number of repeated xxx.
+        ......
+
+        **IMPORATNT RULES** 
+        - BE SURE to hold the original content as much as possible while just modify the redundant content. 
+        - BE CONCISE and ACCURATE, specify the objects, edited target, source, unchanged content etc.
+        - DO NOT change the ASPECT of original main objects, but can change their number.
+    
+
+      prompt: |
+        Current Ratio: {current_ratio:.2f}
+        Target Ratio: {target_ratio:.2f}
+        
+        Analyze the provided image. Can we get closer to the target ratio by removing/compressing parts of the image?
+        If yes, describe the specific edit action and edit prompt.
+   
+    # Agent 2: Outpainting (Padding + Generation)
+    outpainting_planner:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.0-flash-exp
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.7
+      system_prompt: |
+        You are an expert Image Compositor.
+        Your goal is to resize an image by EXTENDING the canvas (Outpainting).
+        You need to decide where to place the original image on the new canvas (Padding Strategy) to create the best composition.
+        
+        Guidelines:
+        - If the subject is looking right, add space on the right.
+        - If the subject is centered, pad equally (center).
+        - If it's a landscape, extend the sky (top) or ground (bottom) naturally.
+
+        **IMPORATNT RULES** 
+        - BE SURE to hold the original content as much as possible while just OUTPAINTING the desired area. 
+        - BE CONCISE and ACCURATE, just specify outpainted content in outpainted area.
+    
+      prompt: |
+        Current Ratio: {current_ratio:.2f}
+        Target Ratio: {target_ratio:.2f}
+        
+        We need to extend this image to match the target ratio.
+        1. Determine the best placement for the original content (e.g., center, top-left).
+        2. Write a prompt for the generative model to fill the new empty space. Clare just the outpaint area and hold existing area unchanged.
