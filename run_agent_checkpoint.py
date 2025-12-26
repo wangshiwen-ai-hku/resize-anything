@@ -3,7 +3,7 @@ import os
 import asyncio
 import warnings
 from pathlib import Path
-
+import glob
 # Suppress Google Cloud FutureWarning about Python 3.10
 warnings.filterwarnings("ignore", category=FutureWarning, module="google.api_core")
 
@@ -18,9 +18,16 @@ parser = argparse.ArgumentParser(description="Resize agent checkpoint")
 parser.add_argument("--image_path", "-i", type=str, default="2.jpg", help="Image path")
 parser.add_argument("--target_ratio", "-r", type=str, default="1:2", help="Target ratio")
 parser.add_argument("--force_reset", "-f", action="store_true", help="Force reset the checkpoint")
-parser.add_argument("--model", "-m", type=str, default="gemini-2.5-flash-image", help="Model name")
+parser.add_argument("--model", "-m", type=str, default="flash", help="Model name")
 
 args = parser.parse_args()
+
+if args.model == "flash":
+    MODEL = "gemini-2.5-flash-image"
+elif args.model == "pro":
+    MODEL = "gemini-3-pro-image-preview"
+else:
+    raise ValueError(f"Invalid model name: {args.model}")
 
 IMAGE_PATH = f"assets/images/{args.image_path}"
 TARGET_RATIO_STR = args.target_ratio
@@ -69,7 +76,8 @@ async def main():
             initial_inputs = {
                 "input_image_path": IMAGE_PATH,
                 "target_ratio": TARGET_RATIO,
-                "output_dir": output_path
+                "output_dir": output_path,
+                "model": MODEL
             }
         else:
             print(f"Resuming session '{thread_id}'")
@@ -121,7 +129,11 @@ async def main():
             sys.exit(1)
         finally:
             print("State saved to checkpoint.")
+            output_path = str(output_path)
             print(f"Output Directory: {output_path}")
+            images = glob.glob(output_path + '/*.jpg') + glob.glob(output_path + '/*.png')
+            for image in images:
+                print("Generated image path ", image)  
 
 if __name__ == "__main__":
     asyncio.run(main())

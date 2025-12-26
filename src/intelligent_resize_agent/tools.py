@@ -62,11 +62,13 @@ class GeminiGenerationTool:
             img = PILImage.open(io.BytesIO(image_bytes)).convert("RGB")
             return img
         
-    def generate_image(self, text_prompt: str, image_paths: List[str], target_ratio: str = "1:1", temperature: float = 0.0) -> Image.Image:
+    def generate_image(self, text_prompt: str, image_paths: List[str], target_ratio: str = "1:1", temperature: float = 0.0, model=None) -> Image.Image:
         """
         generation image with prompt and target ratio string (e.g. "1:1").
         """
         content = []
+        if  model is None:
+            model = self.model
         for p in image_paths:
             with open(p, "rb") as f:
                 image_bytes = f.read()
@@ -76,7 +78,7 @@ class GeminiGenerationTool:
         content.append(text_prompt)
         log_info(f"Generating image with prompt: {text_prompt} and target ratio: {target_ratio}, reference_image paths {image_paths}")
         response = self.client.models.generate_content(
-            model=self.model,
+            model=model,
             contents=content,
             config=types.GenerateContentConfig(
                         candidate_count=1,
@@ -117,7 +119,7 @@ def naive_resize(image: np.ndarray, target_size: Tuple[int, int]) -> np.ndarray:
     return resized
 
 
-def calculate_aspect_ratio(size: Tuple[int, int]) -> float:
+def calculate_aspect_ratio(size: Tuple[int, int] | str) -> float:
     """计算宽高比"""
     width, height = size
     return width / height

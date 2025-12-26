@@ -147,7 +147,8 @@ async def edit_node(state: State):
         generated_pil = image_generation_tool.generate_image(
             text_prompt=f"Edit this image: {plan.edit_prompt}. Maintain high quality.",
             image_paths=[current_image_path],
-            target_ratio=model_ratio_str 
+            target_ratio=model_ratio_str ,
+            model=state.get("model", "gemini-2.5-flash-image")
         )
         
         # Save result
@@ -204,50 +205,95 @@ async def outpainting_node(state: State):
     current_img = load_image(current_image_path)
     h, w = current_img.shape[:2]
     
-    # Calculate padding to reach target ratio
-    padding = calculate_padding_for_aspect_ratio(
+    # --- 第一次 Padding: 到达 target_ratio (用户最终想要的比例) ---
+    padding_target = calculate_padding_for_aspect_ratio(
         (w, h), 
         target_ratio, 
         placement=plan.placement.value
     )
+    target_padded_img = apply_padding(current_img, padding_target, padding_color="white")
+    h1, w1 = target_padded_img.shape[:2]
     
-    # Apply padding (using black/mirror as base)
-    padded_img = apply_padding(current_img, padding, padding_color="black")
-    
-    # Save temp padded image for the model to reference
-    temp_padded_path = Path(state["output_dir"]) / "temp_padded_for_gen.jpg"
-    save_image(padded_img, str(temp_padded_path))
-    
-    log_info(f"Generating outpainting with prompt: {plan.outpainting_prompt}")
-    
-    # Generate
-    # Note: We pass the PADDED image as reference. 
-    # The model should be told to fill the black/empty areas.
-    full_prompt = f"The image has been padded with black borders. {plan.outpainting_prompt}. Seamlessly fill the black borders to match the original image content and style."
-    
+    # --- 第二次 Padding: 到达模型支持的 model_ratio ---
     model_ratio_str = image_generation_tool.find_nearest_ratio(target_ratio)
+    model_ratio_val = calculate_ratio(model_ratio_str)
     
+    # 计算从 target_ratio 到 model_ratio 的额外 padding (采用中心填充)
+    padding_model = calculate_padding_for_aspect_ratio(
+        (w1, h1),
+        model_ratio_val,
+        placement="center"
+    )
+    model_padded_img = apply_padding(target_padded_img, padding_model, padding_color="black")
+    h2, w2 = model_padded_img.shape[:2]
+    top_crop, bottom_crop, left_crop, right_crop = padding_model
+
+    # 保存临时文件用于生成
+    temp_padded_path = Path(state["output_dir"]) / "temp_padded_for_gen.jpg"
+    save_image(model_padded_img, str(temp_padded_path))
+    log_info(f"Temp padded image saved: {temp_padded_path}")
+
+    log_info(f"Generating outpainting with model ratio: {model_ratio_str}")
+    
+    # 3. 构造智能 Prompt
+    placement_desc = {
+        "left": "on the left side",
+        "right": "on the right side",
+        "top": "at the top",
+        "bottom": "at the bottom",
+        "center": "around the edges",
+        "horizontal": "on the left and right sides",
+        "vertical": "at the top and bottom"
+    }.get(plan.placement.value, "in the white areas")
+
+    full_prompt = (
+        f"OUTPAINT the white area. The image has been padded with white borders {placement_desc}. "
+        f"{plan.outpainting_prompt}. "
+        "Please seamlessly extend the original content into these white regions, "
+        "maintaining the same style, lighting, and perspective."
+    )
+    
+    # 4. Generate
     generated_pil = image_generation_tool.generate_image(
         text_prompt=full_prompt,
         image_paths=[str(temp_padded_path)],
-        target_ratio=model_ratio_str
+        temperature=0.7,
+        target_ratio=model_ratio_str,
+        model=state.get("model", "gemini-2.5-flash-image")
     )
     
-    # Save result
+    # 5. 后处理：裁剪回 target_size
+    generated_pil.save(str(Path(state["output_dir"]) / "step_outpaint_generated_raw.png"))
+    generated_pil = generated_pil.resize((w2, h2))
+    gen_img_np = np.array(generated_pil)
+    # 只有当第二次 padding 存在时才需要裁剪
+    if any(p > 0 for p in padding_model):
+        log_info(f"Cropping from model size {w2}x{h2} back to target size {w1}x{h1}")
+        # padding_model 格式是 (top, bottom, left, right)
+        y_start = top_crop
+        y_end = h2 - bottom_crop
+        x_start = left_crop
+        x_end = w2 - right_crop
+        gen_img_np = gen_img_np[y_start:y_end, x_start:x_end]
+    
+    # 6. 保存并返回
     timestamp = datetime.now().strftime("%H%M%S")
     output_path = Path(state["output_dir"]) / f"step_outpaint_{timestamp}.jpg"
-    generated_pil.save(output_path)
+    
+    from PIL import Image
+    final_pil = Image.fromarray(gen_img_np)
+    final_pil.save(output_path)
     
     new_image_path = str(output_path)
-    w_new, h_new = generated_pil.size
-    new_ratio = w_new / h_new
+    w_final, h_final = final_pil.size
+    new_ratio = w_final / h_final
     plan.executed = True
 
     return {
         "plans": state["plans"] + [plan],
         "current_image_path": state["current_image_path"] + [new_image_path],
         "current_ratio": state["current_ratio"] + [new_ratio],
-        "final_result": np.array(generated_pil)
+        "final_result": gen_img_np
     }
 
 def router_logic(state: State):

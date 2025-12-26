@@ -1,0 +1,82 @@
+{
+  "edit:landscape:shrink_horizontal": {
+    "success": 0,
+    "failed": 3,
+    "total": 3,
+    "avg_confidence": 0.6,
+    "avg_score": 0.5,
+    "success_rate": 0.0
+  },
+  "edit:portrait:expand_horizontal": {
+    "success": 1,
+    "failed": 10,
+    "total": 11,
+    "avg_confidence": 0.7454545454545456,
+    "avg_score": 0.24545454545454548,
+    "success_rate": 0.09090909090909091
+  },
+  "edit:portrait:shrink_vertical": {
+    "success": 1,
+    "failed": 1,
+    "total": 2,
+    "avg_confidence": 0.75,
+    "avg_score": 0.65,
+    "success_rate": 0.5
+  },
+  "outpainting:portrait:left": {
+    "success": 1,
+    "failed": 0,
+    "total": 1,
+    "avg_confidence": 0.9,
+    "avg_score": 0.8,
+    "success_rate": 1.0
+  },
+  "edit:repeated_objects:shrink_horizontal": {
+    "success": 7,
+    "failed": 22,
+    "total": 29,
+    "avg_confidence": 0.8396551724137925,
+    "avg_score": 0.5068965517241381,
+    "success_rate": 0.2413793103448276
+  },
+  "edit:portrait:shrink_horizontal": {
+    "success": 0,
+    "failed": 1,
+    "total": 1,
+    "avg_confidence": 0.9,
+    "avg_score": 0.5,
+    "success_rate": 0.0
+  },
+  "edit:portrait:expand_vertical": {
+    "success": 1,
+    "failed": 0,
+    "total": 1,
+    "avg_confidence": 0.9,
+    "avg_score": 0.8,
+    "success_rate": 1.0
+  },
+  "outpainting:repeated_objects:bottom": {
+    "success": 0,
+    "failed": 1,
+    "total": 1,
+    "avg_confidence": 0.95,
+    "avg_score": 0.3,
+    "success_rate": 0.0
+  },
+  "edit:landscape:expand_vertical": {
+    "success": 2,
+    "failed": 1,
+    "total": 3,
+    "avg_confidence": 0.9499999999999998,
+    "avg_score": 0.6333333333333334,
+    "success_rate": 0.6666666666666666
+  },
+  "outpainting:landscape:center": {
+    "success": 1,
+    "failed": 0,
+    "total": 1,
+    "avg_confidence": 0.9,
+    "avg_score": 0.8,
+    "success_rate": 1.0
+  }
+}

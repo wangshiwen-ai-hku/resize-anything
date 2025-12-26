@@ -60,3 +60,4 @@ class State(TypedDict):
 
     final_result: Optional[np.ndarray]
     output_dir: Path
+    model: str = "gemini-2.5-flash-image"

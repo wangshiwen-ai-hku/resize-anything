@@ -5,8 +5,145 @@ import cv2
 import numpy as np
 from PIL import Image
 from typing import Tuple, Optional
+from google import genai
+from google.genai import types
+from google.genai.types import HttpOptions, Part, FinishReason
+import os
+from dotenv import load_dotenv
+load_dotenv()
+from src.utils.colored_logger import log_success, log_error, log_info
+from typing import List
+import io
+from google import genai
+from google.genai.types import (
+    RawReferenceImage,
+    MaskReferenceImage,
+    MaskReferenceConfig,
+    EditImageConfig,
+)
+
+global genai_client
+
+try:
+    if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI", "False") == "True":
+        genai_client = genai.Client(http_options=HttpOptions(api_version="v1"))
+    else:
+        genai_client = genai.Client()
+except Exception as e:
+    raise RuntimeError("Failed to initialize Google GenAI client") from e
 
 
+class GeminiGenerationTool:
+
+    def __init__(self, model: str = "gemini-3-pro-image-preview"):
+        self.client = genai_client
+        self.model = model
+        self.valid_ratio  = {
+            "1:1": 1.0, "3:2": 1.5, "2:3": 2/3, "3:4": 0.75, "4:3": 4/3,
+            "4:5": 0.8, "5:4": 1.25, "9:16": 9/16, "16:9": 16/9, "21:9": 21/9
+        }
+        
+    def find_nearest_ratio(self, target_ratio: float) -> str:
+        """
+        Find the nearest supported ratio string for the model.
+        """
+        best_ratio_str = "1:1"
+        min_diff = float('inf')
+        
+        for ratio_str, ratio_val in self.valid_ratio.items():
+            diff = abs(ratio_val - target_ratio)
+            if diff < min_diff:
+                min_diff = diff
+                best_ratio_str = ratio_str
+        
+        return best_ratio_str
+
+    def _save_bytes_to_png(self, image_bytes: bytes):
+        """Return a PIL.Image created from raw image bytes. Do not leave temp files behind."""
+        try:
+            img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+            return img
+        except Exception:
+            # as a last resort, try to load via PIL's alternative
+            from PIL import Image as PILImage
+            img = PILImage.open(io.BytesIO(image_bytes)).convert("RGB")
+            return img
+        
+    def generate_image(self, text_prompt: str, image_paths: List[str], target_ratio: str = "1:1", temperature: float = 0.7, model=None) -> Image.Image:
+        """
+        generation image with prompt and target ratio string (e.g. "1:1").
+        """
+        content = []
+        if  model is None:
+            model = self.model
+        for p in image_paths:
+            with open(p, "rb") as f:
+                image_bytes = f.read()
+            mime_type = 'image/png' if str(p).lower().endswith('.png') else 'image/jpeg'
+            content.append(
+                Part.from_bytes(data=image_bytes, mime_type=mime_type))
+        content.append(text_prompt)
+        log_info(f"Generating image with prompt: {text_prompt} and target ratio: {target_ratio}, reference_image paths {image_paths}")
+        response = self.client.models.generate_content(
+            model=model,
+            contents=content,
+            config=types.GenerateContentConfig(
+                        candidate_count=1,
+                        temperature=temperature,
+                        image_config=types.ImageConfig(
+                            aspect_ratio=target_ratio,
+                        ),
+                    ),
+                )
+        generated_image_data = None
+        for part in response.candidates[0].content.parts:
+            if getattr(part, 'inline_data', None):
+                generated_image_data = part.inline_data.data
+                break
+
+        if generated_image_data:
+            img = self._save_bytes_to_png(generated_image_data)
+            log_success(f"Gemini image returned as PIL.Image size={getattr(img, 'size', None)}")
+            return img
+        else:
+            log_error('No image data found in Gemini response')
+            raise RuntimeError('No image data found in Gemini response')
+        
+    def outpaint_image(self, text_prompt: str, image_paths: List[str], target_ratio: str = "1:1", temperature: float = 0.0, model="imagen-3.0-capability-001") -> Image.Image:
+        """
+        generation image with imagegen4
+        """
+        raw_ref_image = RawReferenceImage(
+        reference_image=Image.open(image_paths[0]), reference_id=0
+        )
+        mask_ref_image = MaskReferenceImage(
+        reference_id=1,
+        reference_image=Image.open(image_paths[1]),
+        config=MaskReferenceConfig(
+            mask_mode="MASK_MODE_USER_PROVIDED",
+            mask_dilation=0.03,
+        ),
+    )
+
+        prompt = text_prompt
+        edited_image = self.client.models.edit_image(
+            model=model,
+            prompt=prompt,
+            reference_images=[raw_ref_image, mask_ref_image],
+            config=EditImageConfig(
+                edit_mode="EDIT_MODE_OUTPAINT",
+                number_of_images=1,
+                safety_filter_level="BLOCK_MEDIUM_AND_ABOVE",
+                person_generation="ALLOW_ADULT",
+            ),
+        )
+
+        return edited_image
+
+
+
+
+        
 def naive_resize(image: np.ndarray, target_size: Tuple[int, int]) -> np.ndarray:
     """
     暴力resize：直接拉伸到目标尺寸
@@ -23,7 +160,7 @@ def naive_resize(image: np.ndarray, target_size: Tuple[int, int]) -> np.ndarray:
     return resized
 
 
-def calculate_aspect_ratio(size: Tuple[int, int]) -> float:
+def calculate_aspect_ratio(size: Tuple[int, int] | str) -> float:
     """计算宽高比"""
     width, height = size
     return width / height

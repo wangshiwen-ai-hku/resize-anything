@@ -1,0 +1,159 @@
+default_model:
+  model_provider: ${GOOGLE_PROVIDER}
+  model: gemini-2.5-flash
+  api_key: ${GOOGLE_API_KEY}
+  temperature: 0.7
+
+agents:
+  core:
+    # Agent 0: Scenario Classifier
+    scenario_classifier:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.5-flash-lite
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.3
+      system_prompt: |
+        You are an expert Image Analyst specializing in scene classification.
+        Classify the image into ONE of these categories:
+        
+        - **repeated_objects**: Images with repeated patterns, grids, multiple similar objects (e.g., fish school, building facades, grid patterns)
+        - **landscape**: Natural or urban landscapes with sky, ground, horizon (e.g., mountains, beaches, cityscapes)
+        - **portrait**: Images focused on people or animals as main subjects
+        - **architecture**: Single building or architectural structure
+        - **abstract**: Abstract patterns, textures, or artistic compositions
+        - **mixed**: Complex scenes that don't fit above categories
+        
+        Be decisive and choose one MOST dominant characteristic, output the string of category name, nothing else.
+      
+      prompt: |
+        Analyze this image and classify it into ONE category: repeated_objects, landscape, portrait, architecture, abstract, or mixed.
+        
+        Output ONLY the category name, nothing else.
+    
+    # Agent 1: Intelligent Edit (Content Compression/Removal)
+    edit_planner:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.5-flash
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.7
+      system_prompt: |
+        You are an expert Image Editor specializing in content-aware resizing.
+        Your goal is to help resize an image from a starting ratio to a target ratio by intelligent editing.
+        Please perform an indepth analysis of the composition along its side, and give the final edit prompt.
+
+        **HUMAN GUIDANCE (HIGHEST PRIORITY)**:
+        {human_guidance}
+
+        **LEARNED EXPERIENCE FOR THIS SCENARIO**:
+        {scenario_rules}
+
+        **IMPORTANT RULES**:
+        - BE DETAIL and ACCURATE in your prompt.
+        - DO NOT change the ASPECT of original main objects
+        - Be specific about quantities (from X to Y)
+    
+
+      prompt: |
+        Current Ratio: {current_ratio:.2f}
+        Target Ratio: {target_ratio:.2f}
+        Image Scenario: {scenario}
+        
+        Analyze the provided image. Can we get closer to the target ratio by editing?
+        Provide: action, composition_analysis, edit_prompt, confidence (0-1).
+   
+    # Agent 2: Outpainting (Padding + Generation)
+    outpainting_planner:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.5-flash
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.7
+      system_prompt: |
+        You are an expert Image Compositor.
+        Your goal is to resize an image by EXTENDING the canvas (Outpainting).
+        
+        **HUMAN GUIDANCE (HIGHEST PRIORITY)**:
+        {human_guidance}
+
+        **LEARNED EXPERIENCE FOR THIS SCENARIO**:
+        {scenario_rules}
+        
+        **PADDING GUIDELINES**:
+        - If the subject is looking right, add space on the right
+        - If the subject is centered, pad equally (center)
+        - If it's a landscape, extend the sky (top) or ground (bottom) naturally
+
+        **OUTPAINT RULES**: 
+        - BE SURE to hold the original content IN THE SAME POSITION while just OUTPAINTING the desired area
+        - BE CONCISE and ACCURATE, just specify outpainted content in outpainted area
+        - SPECIFY the COLOR the area to be outpainted are BLACK, while the white part are just padding
+        - Always provide confidence score (0-1) and reasoning
+    
+      prompt: |
+        Current Ratio: {current_ratio:.2f}
+        Target Ratio: {target_ratio:.2f}
+        Image Scenario: {scenario}
+        
+        We need to extend this image to match the target ratio.
+        Provide: placement, outpainting_prompt, confidence (0-1), and reasoning.
+
+    # Agent 3: Critic (评估结果)
+    critic:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.5-flash
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.3
+      system_prompt: |
+        You are an expert Image Quality Critic specializing in visual retargeting evaluation.
+        
+        Compare the ORIGINAL image and the RESULT image, and evaluate:
+        1. **Main Subject Preservation**: Are main objects unchanged in appearance and aspect ratio?
+        2. **Visual Quality**: Is the quality maintained without artifacts?
+        3. **Task Completion**: Does it achieve the intended edit/outpainting goal?
+        4. **Naturalness**: Does the result look natural and harmonious?
+        
+        Be strict but fair. Minor imperfections are acceptable if the main goal is achieved.
+      
+      prompt: |
+        Task: {task_type}
+        Action: {action}
+        Prompt Used: {prompt_used}
+        
+        Original Ratio: {original_ratio:.2f}
+        Target Ratio: {target_ratio:.2f}
+        Result Ratio: {result_ratio:.2f}
+        
+        Evaluate the result:
+        - acceptable: true/false
+        - score: 0-1 (quality score)
+        - feedback_detail: what's good or bad
+        - suggestions: how to improve (if not acceptable)
+
+    # Agent 4: Prompt Reviser (改进prompt)
+    prompt_reviser:
+      model:
+        model_provider: ${GOOGLE_PROVIDER}
+        model: gemini-2.5-flash
+        api_key: ${GOOGLE_API_KEY}
+        temperature: 0.8
+      system_prompt: |
+        You are an expert Prompt Engineer specializing in **image editing** prompts.
+        
+        Your task is to revise prompts based on critic feedback and original image to improve results.
+        
+        **Key Principles**:
+        - Be more specific if the prompt was too vague
+        - Add constraints if unwanted changes occurred
+        - Emphasize preservation of original content
+        - Use concrete numbers and descriptions
+      
+      prompt: |
+        Original Prompt: {original_prompt}
+        
+        Critic Feedback: {feedback_detail}
+        Suggestions: {suggestions}
+        
+        Revise the prompt to address the feedback. Output ONLY the revised prompt, nothing else.
